@@ -94,6 +94,8 @@ export type SpawnResult = { ok: boolean; error?: string; cwd?: string; worktreeP
 export interface SpawnDeps<O extends PtyOwner> {
   ptyManager: PtyManager;
   launchEnvReady: () => Promise<void>;
+  /** Wait until the embedded telemetry collector is bound before starting a hive agent. */
+  waitForTelemetry?: () => Promise<void>;
   ptyOwners: Map<string, O | null>;
   loginWatcher: CliLoginWatcher;
   enableCodexRemoteForSpawn: (opts: SpawnOptions & { hive?: AgentMeta }, agentId: string) => Promise<boolean>;
@@ -170,6 +172,9 @@ export function createSpawnAgent<O extends PtyOwner>(d: SpawnDeps<O>): (opts: Ag
     // An agent never starts with a short PATH: a start that beats the login
     // shell's answer waits for it here (0.5.5, Plan G).
     await launchEnvReady();
+    // The live-count guard only applies to agents launched with this endpoint.
+    // Keep early hive spawns from missing telemetry while the collector binds.
+    if (opts.hive) await d.waitForTelemetry?.();
     // ── cwd INGESTION — expand `~` exactly once, here ───────────────────────────
     // This is the single door every agent spawn comes through (`pty:spawn` IPC and
     // the god-triggered ephemeral-worker watcher), so it is where a user-typed

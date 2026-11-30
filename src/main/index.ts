@@ -767,6 +767,7 @@ const telemetry = new TelemetryCollector({
   // summing every transcript in a (routinely shared) cwd.
   resolveSessionId: (agentId) => hive.lastSession(agentId)
 });
+let telemetryReady: Promise<void> = Promise.resolve();
 // Usage provider (Seam 1) — the INTEGRATION swap: Oscar's telemetry collector (#7)
 // IS the provider, replacing Lane A's interim StubUsageProvider. Same
 // getAgentUsage(agentId) pull seam, so the breaker + cost ledger consumers are
@@ -4678,7 +4679,7 @@ function demandBeat(): void {
 
 function startAgent(opts: AgentSpawnOptions, owner: Electron.WebContents | null): Promise<SpawnResult> {
   boundSpawnAgent ??= createSpawnAgent<Electron.WebContents>({
-    ptyManager, launchEnvReady, ptyOwners, loginWatcher, enableCodexRemoteForSpawn, ptyToAgent,
+    ptyManager, launchEnvReady, waitForTelemetry: () => telemetryReady, ptyOwners, loginWatcher, enableCodexRemoteForSpawn, ptyToAgent,
     pendingInstallRelaunch, pendingCliMissing, sendCliMissing, pendingCliSetup, agentRuns, watchSignIn,
     endCliSetup, sendCliSetup, hive, workerWake, memory, knowledge,
     nextRestoreSlowSeq: () => ++restoreSlowSeq,
@@ -7922,11 +7923,11 @@ function bootstrapHiveServices(): void {
   void hookServer.startHttp().then((ep) => {
     if (!ep) console.error('[hive] hook http listener did not bind; Claude agents keep command hooks');
   });
-  // Bind the telemetry collector BEFORE the renderer spawns any agent, then point
-  // the hive at it so every subsequent spawn is instrumented. Best-effort — a bind
-  // failure just leaves telemetry off (transcript reconciler stays). No breaker.start():
+  // Bind the telemetry collector and make hive spawns wait for this result before
+  // starting, then point the hive at it. Best-effort — a bind failure just leaves
+  // telemetry off (transcript reconciler stays). No breaker.start():
   // the breaker is POLICY-only, ticked by the heartbeat beat (#1, ships disabled).
-  void telemetry.start().then((r) => {
+  telemetryReady = telemetry.start().then((r) => {
     if (r.ok && r.endpoint) { hive.setOtelEndpoint(r.endpoint); console.log('[telemetry] collector listening', r.endpoint); }
     else console.error('[telemetry] collector failed to start:', r.error);
   });
